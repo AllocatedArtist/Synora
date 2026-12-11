@@ -4,7 +4,9 @@
 #include "SynoraEngine/core/InputContext.h"
 #include "SynoraEngine/core/InputTypes.h"
 #include "SynoraEngine/core/Window.h"
-#include "SynoraEngine/scene/Scene.h"
+#include "SynoraEngine/scene/SceneManager.h"
+#include "SynoraEngine/scene/components/CameraComponent.h"
+#include "SynoraEngine/scene/components/TransformComponent.h"
 #include "spdlog/spdlog.h"
 
 namespace {
@@ -24,8 +26,13 @@ enum Action : SYN::ActionID {
 SYN::CameraSystem::CameraSystem() {}
 
 SYN::Entity SYN::CameraSystem::getCameraEntity() {
-    for (auto e : m_Scene->getEntities<CameraComp>()) {
-        if (e.getComponent<CameraComp>().isPrimary) {
+    SceneHandle sceneHandle = m_SceneManager->getActiveScene();
+    if (!m_SceneManager->isSceneValid(sceneHandle))
+        return Entity();
+
+    Scene *scene = m_SceneManager->getSceneMut(sceneHandle);
+    for (auto e : scene->getEntities<CameraComponent>()) {
+        if (e.getComponent<CameraComponent>().isPrimary) {
             return e;
         }
     }
@@ -35,13 +42,13 @@ SYN::Entity SYN::CameraSystem::getCameraEntity() {
 SYN::Camera SYN::CameraSystem::getCamera() {
     auto camEntity = getCameraEntity();
 
-    if (!m_Scene->isValidEntity(camEntity)) {
+    if (!camEntity.isValid()) {
         spdlog::warn("Scene: No camera entity");
         return Camera();
     }
 
-    auto camTC = camEntity.getComponent<TransformComp>();
-    auto camComp = camEntity.getComponent<CameraComp>();
+    auto camTC = camEntity.getComponent<TransformComponent>();
+    auto camComp = camEntity.getComponent<CameraComponent>();
     Camera cam = {
         .transform = camTC,
         .fovDegrees = camComp.fovDegrees,
@@ -60,7 +67,7 @@ void SYN::CameraSystem::onDettach() {
 
 void SYN::CameraSystem::onUIRender() {}
 
-void SYN::CameraSystem::onUpdate(float dt) {
+void SYN::CameraSystem::flyCamera(float dt, Entity *cameraEntity) {
     if (m_LastCursorHiddenState != m_CursorHidden) {
         m_DyRot = 0;
         m_DxRot = 0;
@@ -76,10 +83,9 @@ void SYN::CameraSystem::onUpdate(float dt) {
         speed *= m_RunMultiplier;
     }
 
-    auto camera = getCameraEntity();
-    auto &camTC = camera.getComponent<TransformComp>();
+    auto &camTC = cameraEntity->getComponent<TransformComponent>();
 
-    glm::vec3 lookDir{camTC.rotation * glm::vec3(0.f, 0.f, 1.f)};
+    glm::vec3 lookDir{camTC.rotation * glm::vec3(0.f, 0.f, -1.f)};
     lookDir.y = 0.f;
     lookDir = glm::normalize(lookDir);
 
@@ -93,11 +99,17 @@ void SYN::CameraSystem::onUpdate(float dt) {
 
     float sensitivity{0.1f};
     glm::quat yaw{
-        glm::angleAxis(glm::radians(static_cast<float>(-m_DxRot * sensitivity)),
+        glm::angleAxis(glm::radians(static_cast<float>(m_DxRot * sensitivity)),
                        glm::vec3(0.f, 1.f, 0.f))};
+    glm::vec3 forward(0.0, 0.0, -1.0);
+    forward = camTC.rotation * forward;
+    float currentPitch = glm::degrees(asin(glm::clamp(forward.y, -1.0f, 1.0f)));
+    float target =
+        glm::clamp(currentPitch - m_DyRot * sensitivity, -89.0f, 89.0f);
+    float actualPitch = target - currentPitch;
+
     glm::quat pitch{
-        glm::angleAxis(glm::radians(static_cast<float>(m_DyRot * sensitivity)),
-                       glm::vec3(1.f, 0.f, 0.f))};
+        glm::angleAxis(glm::radians(actualPitch), glm::vec3(1.f, 0.f, 0.f))};
 
     camTC.rotation = glm::normalize(yaw * camTC.rotation * pitch);
 
@@ -105,12 +117,23 @@ void SYN::CameraSystem::onUpdate(float dt) {
     m_DxRot = 0;
 }
 
-void SYN::CameraSystem::onRender() { m_Renderer->setCamera(getCamera()); }
+void SYN::CameraSystem::onUpdate(float dt) {
+    auto camera = getCameraEntity();
+
+    if (!camera.isValid()) {
+        return;
+    }
+
+    if (camera.hasComponent<FlyCameraComponent>()) {
+        flyCamera(dt, &camera);
+    }
+}
+
+void SYN::CameraSystem::onRender() {}
 
 void SYN::CameraSystem::init(EngineContext *ctx) {
-    m_Renderer = ctx->renderer.get();
     m_Window = ctx->window.get();
-    m_Scene = ctx->scene.get();
+    m_SceneManager = ctx->sceneManager.get();
 
     std::optional<SYN::InputContextHandle> gameplayHandle{
         ctx->inputManager.get()->addInputContext(0)};
@@ -131,22 +154,21 @@ void SYN::CameraSystem::init(EngineContext *ctx) {
                              {{Action::LookDelta, {}}});
     gameplayCtx->bindActions(SYN::InputKey::Escape,
                              {{Action::ToggleCursor, {}}});
-    gameplayCtx->addVectorAxis("GroundMovement",
-                               {Action::MoveForward, Action::MoveBackward,
-                                Action::MoveRight, Action::MoveLeft});
+    gameplayCtx->addInputVector("GroundMovement",
+                                {Action::MoveForward, Action::MoveBackward,
+                                 Action::MoveRight, Action::MoveLeft});
 
-    gameplayCtx->addVectorAxis("FlyMovement",
-                               {Action::MoveUp, Action::MoveDown});
+    gameplayCtx->addInputVector("FlyMovement",
+                                {Action::MoveUp, Action::MoveDown});
 
-    gameplayCtx->addVectorAxisCallback("FlyMovement", [&](float x, float y) {
-        m_Dy = -y;
-        spdlog::info("mdy = {}", m_Dy);
-    });
+    gameplayCtx->addInputVectorCallback("FlyMovement",
+                                        [&](float x, float y) { m_Dy = -y; });
 
-    gameplayCtx->addVectorAxisCallback("GroundMovement", [&](float x, float z) {
-        m_Dx = -x;
-        m_Dz = z;
-    });
+    gameplayCtx->addInputVectorCallback("GroundMovement",
+                                        [&](float x, float z) {
+                                            m_Dx = x;
+                                            m_Dz = z;
+                                        });
 
     gameplayCtx->addActionCallback(Action::ToggleCursor,
                                    [&](InputState inputState) {
@@ -161,6 +183,7 @@ void SYN::CameraSystem::init(EngineContext *ctx) {
                                        }
                                        m_CursorHidden = !m_CursorHidden;
                                    });
+
     gameplayCtx->addActionCallback(Action::Run, [&](InputState inputState) {
         if (inputState == InputState::Down) {
             m_IsRunning = true;

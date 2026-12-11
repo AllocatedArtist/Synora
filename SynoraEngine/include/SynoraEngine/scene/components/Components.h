@@ -1,0 +1,12 @@
+#pragma once
+#include "BoundsComponent.h"
+#include "CameraComponent.h"
+#include "CompositedRenderEffectComponent.h"
+#include "CustomRenderDataComponent.h"
+#include "MaterialComponent.h"
+#include "ModelComponent.h"
+#include "ParentComponent.h"
+#include "SkeletalAnimationComponent.h"
+#include "TagComponent.h"
+#include "TransformComponent.h"
+#include "UUIDComponent.h"

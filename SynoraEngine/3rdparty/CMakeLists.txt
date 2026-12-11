@@ -21,6 +21,15 @@ add_subdirectory(JoltPhysics/Build)
 
 add_subdirectory(glm)
 add_subdirectory(VulkanMemoryAllocator)
+
+add_library(glad STATIC glad/src/glad.c)
+target_include_directories(
+  glad 
+  PUBLIC 
+  glad/include
+)
+
+set(ASSIMP_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
 add_subdirectory(assimp)
 
 add_library(imgui STATIC
@@ -31,7 +40,11 @@ add_library(imgui STATIC
         imgui/imgui_demo.cpp
         imgui/backends/imgui_impl_glfw.cpp
         imgui/backends/imgui_impl_vulkan.cpp
+        imgui/backends/imgui_impl_opengl3.cpp
 )
+
+target_include_directories(imgui PRIVATE ${Vulkan_INCLUDE_DIR})
+
 add_library(tinyfiledialogs STATIC
         tinyfiledialogs/tinyfiledialogs.c
 )
@@ -49,3 +62,12 @@ target_link_libraries(tinyfiledialogs
         PRIVATE
         glfw
 )
+
+set(IMGUIZMO_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
+add_subdirectory(ImGuizmo)
+target_link_libraries(imguizmo PRIVATE imgui)
+
+option(SYNORA_ENABLE_PROFILING "Enable Tracy profiler instrumentation" ON)
+set(TRACY_ENABLE ${SYNORA_ENABLE_PROFILING} CACHE BOOL "" FORCE)
+set(TRACY_ON_DEMAND ON CACHE BOOL "" FORCE)
+add_subdirectory(tracy)

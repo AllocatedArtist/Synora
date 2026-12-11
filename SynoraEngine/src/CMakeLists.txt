@@ -14,6 +14,17 @@ file(GLOB_RECURSE ENGINE_SOURCES
 
 add_library(SynoraEngine STATIC ${ENGINE_SOURCES})
 
+add_custom_command(TARGET SynoraEngine POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          ${CMAKE_CURRENT_SOURCE_DIR}/../shaders
+          ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/resources/shaders/OpenGL
+          COMMENT "Copying SynoraEngine shaders to ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/resources/shaders/OpenGL"
+)
+
+if (SYNORA_SHADER_DEBUG)
+target_compile_definitions(SynoraEngine PRIVATE SHADER_DEBUG_PATH="${CMAKE_SOURCE_DIR}/SynoraEngine/shaders/")
+endif()
+
 target_precompile_headers(
   SynoraEngine
   PUBLIC
@@ -33,17 +44,21 @@ target_include_directories(
 target_link_libraries(
   SynoraEngine
   PUBLIC
-  glfw
-  spdlog
-  miniaudio
+  glm::glm
+  imgui
+  imguizmo
   EnTT::EnTT
+  spdlog
+  PRIVATE
+  glfw
+  miniaudio
   Jolt
   Vulkan::Vulkan
   GPUOpen::VulkanMemoryAllocator
-  glm::glm
   assimp
-  imgui
   tinyfiledialogs
+  glad
+  TracyClient
 )
 
 # This is to make the projection matrices in glm work with vulkan
