@@ -15,7 +15,6 @@ class CameraSystem : public ILayer {
     void onUpdate(float dt) override;
     void onRender() override;
     void onUIRender() override;
-    void init(class EngineContext *ctx);
     ~CameraSystem() = default;
 
   private:

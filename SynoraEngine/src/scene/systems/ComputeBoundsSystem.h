@@ -7,10 +7,9 @@ class ComputeBoundsSystem : public ILayer {
   public:
     ComputeBoundsSystem() = default;
 
-    void init(class EngineContext *ctx);
     void onUpdate(float dt) override;
 
-    void onAttach() override {};
+    void onAttach() override;
     void onDettach() override {};
     void onRender() override {};
     void onUIRender() override {};

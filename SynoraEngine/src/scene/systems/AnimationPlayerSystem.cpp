@@ -6,11 +6,12 @@
 #include <SynoraEngine/scene/components/SkeletalAnimationComponent.h>
 
 namespace SYN {
-void AnimationPlayerSystem::init(EngineContext *context) {
-    m_SceneManager = context->sceneManager.get();
-}
+void AnimationPlayerSystem::onAttach() {
+    auto &app = Application::get();
+    auto &context = app.getEngineContext();
 
-void AnimationPlayerSystem::onAttach() {}
+    m_SceneManager = app.getLayer<SceneManager>(context.sceneManager).value();
+}
 
 void AnimationPlayerSystem::onUpdate(float dt) {
     SceneHandle currentSceneHandle = m_SceneManager->getActiveScene();

@@ -59,7 +59,78 @@ SYN::Camera SYN::CameraSystem::getCamera() {
     return cam;
 }
 
-void SYN::CameraSystem::onAttach() { spdlog::debug("Camera System: Attached"); }
+void SYN::CameraSystem::onAttach() {
+    spdlog::debug("Camera System: Attached");
+
+    auto &app = Application::get();
+    auto &ctx = app.getEngineContext();
+
+    m_Window = ctx.window.get();
+    m_SceneManager = app.getLayer<SceneManager>(ctx.sceneManager).value();
+
+    std::optional<SYN::InputContextHandle> gameplayHandle{
+        ctx.inputManager.get()->addInputContext(0)};
+
+    InputContext *gameplayCtx{ctx.inputManager.get()
+                                  ->getInputContext(gameplayHandle.value())
+                                  .value()};
+
+    gameplayCtx->setConsumesInput(false);
+    gameplayCtx->bindActions(SYN::InputKey::W, {{Action::MoveForward, {}}});
+    gameplayCtx->bindActions(SYN::InputKey::S, {{Action::MoveBackward, {}}});
+    gameplayCtx->bindActions(SYN::InputKey::A, {{Action::MoveLeft, {}}});
+    gameplayCtx->bindActions(SYN::InputKey::D, {{Action::MoveRight, {}}});
+    gameplayCtx->bindActions(SYN::InputKey::Space, {{Action::MoveUp, {}}});
+    gameplayCtx->bindActions(SYN::InputKey::LeftCtrl, {{Action::MoveDown, {}}});
+    gameplayCtx->bindActions(SYN::InputKey::LeftShift, {{Action::Run, {}}});
+    gameplayCtx->bindActions(SYN::RawInputType::MouseDelta,
+                             {{Action::LookDelta, {}}});
+    gameplayCtx->bindActions(SYN::InputKey::Escape,
+                             {{Action::ToggleCursor, {}}});
+    gameplayCtx->addInputVector("GroundMovement",
+                                {Action::MoveForward, Action::MoveBackward,
+                                 Action::MoveRight, Action::MoveLeft});
+
+    gameplayCtx->addInputVector("FlyMovement",
+                                {Action::MoveUp, Action::MoveDown});
+
+    gameplayCtx->addInputVectorCallback("FlyMovement",
+                                        [&](float x, float y) { m_Dy = -y; });
+
+    gameplayCtx->addInputVectorCallback("GroundMovement",
+                                        [&](float x, float z) {
+                                            m_Dx = x;
+                                            m_Dz = z;
+                                        });
+
+    gameplayCtx->addActionCallback(Action::ToggleCursor,
+                                   [&](InputState inputState) {
+                                       if (inputState == InputState::Up) {
+                                           return;
+                                       }
+
+                                       if (m_CursorHidden) {
+                                           m_Window->enableCursor();
+                                       } else {
+                                           m_Window->disableCursor();
+                                       }
+                                       m_CursorHidden = !m_CursorHidden;
+                                   });
+
+    gameplayCtx->addActionCallback(Action::Run, [&](InputState inputState) {
+        if (inputState == InputState::Down) {
+            m_IsRunning = true;
+        } else {
+            m_IsRunning = false;
+        }
+    });
+
+    gameplayCtx->addActionCallback(Action::LookDelta,
+                                   [&](double dx, double dy) {
+                                       m_DxRot -= dx;
+                                       m_DyRot += dy;
+                                   });
+}
 
 void SYN::CameraSystem::onDettach() {
     spdlog::debug("Camera System: Detached");
@@ -130,71 +201,3 @@ void SYN::CameraSystem::onUpdate(float dt) {
 }
 
 void SYN::CameraSystem::onRender() {}
-
-void SYN::CameraSystem::init(EngineContext *ctx) {
-    m_Window = ctx->window.get();
-    m_SceneManager = ctx->sceneManager.get();
-
-    std::optional<SYN::InputContextHandle> gameplayHandle{
-        ctx->inputManager.get()->addInputContext(0)};
-
-    InputContext *gameplayCtx{ctx->inputManager.get()
-                                  ->getInputContext(gameplayHandle.value())
-                                  .value()};
-
-    gameplayCtx->setConsumesInput(false);
-    gameplayCtx->bindActions(SYN::InputKey::W, {{Action::MoveForward, {}}});
-    gameplayCtx->bindActions(SYN::InputKey::S, {{Action::MoveBackward, {}}});
-    gameplayCtx->bindActions(SYN::InputKey::A, {{Action::MoveLeft, {}}});
-    gameplayCtx->bindActions(SYN::InputKey::D, {{Action::MoveRight, {}}});
-    gameplayCtx->bindActions(SYN::InputKey::Space, {{Action::MoveUp, {}}});
-    gameplayCtx->bindActions(SYN::InputKey::LeftCtrl, {{Action::MoveDown, {}}});
-    gameplayCtx->bindActions(SYN::InputKey::LeftShift, {{Action::Run, {}}});
-    gameplayCtx->bindActions(SYN::RawInputType::MouseDelta,
-                             {{Action::LookDelta, {}}});
-    gameplayCtx->bindActions(SYN::InputKey::Escape,
-                             {{Action::ToggleCursor, {}}});
-    gameplayCtx->addInputVector("GroundMovement",
-                                {Action::MoveForward, Action::MoveBackward,
-                                 Action::MoveRight, Action::MoveLeft});
-
-    gameplayCtx->addInputVector("FlyMovement",
-                                {Action::MoveUp, Action::MoveDown});
-
-    gameplayCtx->addInputVectorCallback("FlyMovement",
-                                        [&](float x, float y) { m_Dy = -y; });
-
-    gameplayCtx->addInputVectorCallback("GroundMovement",
-                                        [&](float x, float z) {
-                                            m_Dx = x;
-                                            m_Dz = z;
-                                        });
-
-    gameplayCtx->addActionCallback(Action::ToggleCursor,
-                                   [&](InputState inputState) {
-                                       if (inputState == InputState::Up) {
-                                           return;
-                                       }
-
-                                       if (m_CursorHidden) {
-                                           m_Window->enableCursor();
-                                       } else {
-                                           m_Window->disableCursor();
-                                       }
-                                       m_CursorHidden = !m_CursorHidden;
-                                   });
-
-    gameplayCtx->addActionCallback(Action::Run, [&](InputState inputState) {
-        if (inputState == InputState::Down) {
-            m_IsRunning = true;
-        } else {
-            m_IsRunning = false;
-        }
-    });
-
-    gameplayCtx->addActionCallback(Action::LookDelta,
-                                   [&](double dx, double dy) {
-                                       m_DxRot -= dx;
-                                       m_DyRot += dy;
-                                   });
-}
