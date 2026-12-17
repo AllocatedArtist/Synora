@@ -64,10 +64,9 @@ static void simulateMouseScroll(SYN::Input &input, double x, double y) {
 }
 
 int main() {
-    std::unique_ptr<SYN::Application> app =
-        std::make_unique<SYN::Application>();
+    auto &app = SYN::Application::get();
 
-    std::unique_ptr<SYN::Input> &inputRef = app->GetInput();
+    std::unique_ptr<SYN::Input> &inputRef = app.getInput();
 
     // Don't actually do this. Just for testing purposes.
     SYN::Input &input = *inputRef;
