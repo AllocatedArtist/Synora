@@ -1,12 +1,11 @@
 #include <SynoraEngine/core/Application.h>
-#include "EditorApp.h"
 
 int main() {
-    std::unique_ptr<SYN::Application> app =
-        std::make_unique<SYE::EditorApp>();
+    auto &app = SYN::Application::get();
 
-    app->init();
+    // TODO: Add Editor Layer
 
-    app->run();
-    app->shutdown();
+    app.init();
+    app.run();
+    app.shutdown();
 }
