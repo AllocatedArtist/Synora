@@ -27,22 +27,15 @@
 
 #include <tracy/Tracy.hpp>
 
+#include <ranges>
+
 using namespace SYN;
 
 Application *Application::s_Instance = nullptr;
 Application::Application() {
-    s_Instance = this;
-
     m_EngineContext.window = std::make_unique<Window>();
     m_EngineContext.inputManager = std::make_unique<Input>();
-    m_EngineContext.sceneManager = std::make_unique<SceneManager>();
-    m_EngineContext.cameraSystem = std::make_unique<CameraSystem>();
-    m_EngineContext.animationPlayerSystem =
-        std::make_unique<AnimationPlayerSystem>();
-    m_EngineContext.computeBoundsSystem =
-        std::make_unique<ComputeBoundsSystem>();
     m_EngineContext.debugDraw = std::make_unique<DebugDraw>();
-    m_EngineContext.renderViewBuilder = std::make_unique<RenderViewBuilder>();
 
     ProjectConfig projectConfig{
         .resourceRoot = "", // todo add root
@@ -50,6 +43,14 @@ Application::Application() {
     };
     m_EngineContext.projectConfig = std::move(projectConfig);
     m_EngineContext.windowConfig = WindowConfig{"Synora Engine", 1280, 720};
+
+    m_FixedDelta = 1.0f / 60.0f;
+
+    m_LayerScheduler.try_emplace(Phase::Lifecycle);
+    m_LayerScheduler.try_emplace(Phase::Update);
+    m_LayerScheduler.try_emplace(Phase::FixedUpdate);
+    m_LayerScheduler.try_emplace(Phase::Render);
+    m_LayerScheduler.try_emplace(Phase::UIRender);
 }
 
 void Application::init() {
@@ -76,24 +77,50 @@ void Application::init() {
         // set the renderer to something else.
     }
 
-    m_EngineContext.renderViewBuilder->init(&m_EngineContext);
-    m_EngineContext.cameraSystem->init(&m_EngineContext);
-    m_EngineContext.animationPlayerSystem->init(&m_EngineContext);
-    m_EngineContext.computeBoundsSystem->init(&m_EngineContext);
+    m_EngineContext.sceneManager = addLayer<SceneManager>().value();
 
-    m_Layers.push_back(m_EngineContext.sceneManager.get());
-    m_Layers.push_back(m_EngineContext.cameraSystem.get());
-    m_Layers.push_back(m_EngineContext.animationPlayerSystem.get());
-    m_Layers.push_back(m_EngineContext.computeBoundsSystem.get());
-    m_Layers.push_back(m_EngineContext.renderViewBuilder.get());
+    m_EngineContext.cameraSystem = addLayer<CameraSystem>().value();
+
+    m_EngineContext.animationPlayerSystem =
+        addLayer<AnimationPlayerSystem>().value();
+
+    m_EngineContext.computeBoundsSystem =
+        addLayer<ComputeBoundsSystem>().value();
+
+    m_EngineContext.renderViewBuilder = addLayer<RenderViewBuilder>().value();
+
+    assert(m_Layers.isValidHandle(m_EngineContext.sceneManager) &&
+           "Scene manager invalid");
+    assert(m_Layers.isValidHandle(m_EngineContext.cameraSystem) &&
+           "Camera system invalid");
+    assert(m_Layers.isValidHandle(m_EngineContext.animationPlayerSystem) &&
+           "Animation player system invalid");
+    assert(m_Layers.isValidHandle(m_EngineContext.computeBoundsSystem) &&
+           "Compute bounds system invalid");
+    assert(m_Layers.isValidHandle(m_EngineContext.renderViewBuilder) &&
+           "Render view builder invalid");
+
+    order(Phase::Lifecycle, m_EngineContext.sceneManager,
+          m_EngineContext.cameraSystem);
+
+    order(Phase::Lifecycle, m_EngineContext.sceneManager,
+          m_EngineContext.animationPlayerSystem);
+
+    order(Phase::Lifecycle, m_EngineContext.sceneManager,
+          m_EngineContext.computeBoundsSystem);
+
+    order(Phase::Lifecycle, m_EngineContext.sceneManager,
+          m_EngineContext.renderViewBuilder);
 }
 
 void Application::run() {
     bool usingGL = m_EngineContext.windowConfig.openGLConfig.has_value();
 
     // while running and window open
-    double lastTime{glfwGetTime()};
+    double lastTime = glfwGetTime();
     while (m_IsRunning && m_EngineContext.window->isRunning()) {
+        flushLayers();
+
         glfwPollEvents();
 
         if (usingGL) {
@@ -101,40 +128,80 @@ void Application::run() {
         } else {
             ImGui_ImplVulkan_NewFrame();
         }
+
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
 
         m_EngineContext.inputManager->processInputQueue();
-        m_EngineContext.sceneManager->handleSwitch();
+
+        {
+            SceneManager *sceneManager =
+                getLayer<SceneManager>(m_EngineContext.sceneManager).value();
+            sceneManager->handleSwitch();
+        }
 
         m_EngineContext.renderer->beforeDraw();
 
         double currentTime{glfwGetTime()};
         float dt{static_cast<float>(currentTime - lastTime)};
         lastTime = currentTime;
-        for (auto &l : m_Layers) {
-            l->onUpdate(dt);
+
+        for (uint32_t layerIndex :
+             m_LayerScheduler.at(Phase::Update).getSchedule()) {
+            LayerHandle layerHandle =
+                m_Layers.getLatestHandle(layerIndex).value();
+            ILayer *layer = m_Layers.getLayer(layerHandle).value();
+            layer->onUpdate(dt);
+        }
+
+        while (dt > 0) {
+            float delta = fminf(dt, m_FixedDelta);
+            for (uint32_t layerIndex :
+                 m_LayerScheduler.at(Phase::FixedUpdate).getSchedule()) {
+                LayerHandle layerHandle =
+                    m_Layers.getLatestHandle(layerIndex).value();
+                ILayer *layer = m_Layers.getLayer(layerHandle).value();
+                layer->onFixedUpdate(dt);
+            }
+            dt -= delta;
         }
 
         if (!usingGL) {
-            for (auto &l : m_Layers) {
-                l->onUIRender();
+            for (uint32_t layerIndex :
+                 m_LayerScheduler.at(Phase::UIRender).getSchedule()) {
+                LayerHandle layerHandle =
+                    m_Layers.getLatestHandle(layerIndex).value();
+                ILayer *layer = m_Layers.getLayer(layerHandle).value();
+                layer->onUIRender();
             }
             ImGui::Render();
             ImGui::EndFrame();
 
-            for (auto &l : m_Layers) {
-                l->onRender();
+            for (uint32_t layerIndex :
+                 m_LayerScheduler.at(Phase::Render).getSchedule()) {
+                LayerHandle layerHandle =
+                    m_Layers.getLatestHandle(layerIndex).value();
+                ILayer *layer = m_Layers.getLayer(layerHandle).value();
+                layer->onRender();
             }
         } else {
-            for (auto &l : m_Layers) {
-                l->onRender();
+            for (uint32_t layerIndex :
+                 m_LayerScheduler.at(Phase::Render).getSchedule()) {
+                LayerHandle layerHandle =
+                    m_Layers.getLatestHandle(layerIndex).value();
+                ILayer *layer = m_Layers.getLayer(layerHandle).value();
+                layer->onRender();
             }
 
-            for (auto &l : m_Layers) {
-                l->onUIRender();
+            for (uint32_t layerIndex :
+                 m_LayerScheduler.at(Phase::UIRender).getSchedule()) {
+                LayerHandle layerHandle =
+                    m_Layers.getLatestHandle(layerIndex).value();
+                ILayer *layer = m_Layers.getLayer(layerHandle).value();
+                layer->onUIRender();
             }
+
             ImGui::Render();
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
@@ -153,14 +220,182 @@ void Application::run() {
     }
 }
 
+void Application::setFixedDelta(float delta) {
+    assert(delta > 0 && "Invalid delta passed!");
+    m_FixedDelta = delta;
+}
+
+float Application::getFixedDelta() const { return m_FixedDelta; }
+
 void Application::shutdown() {
     if (!m_EngineContext.windowConfig.openGLConfig.has_value()) {
         m_EngineContext.renderer->shutdown();
     }
 }
 
-std::unique_ptr<Input> &Application::GetInput() {
+std::unique_ptr<Input> &Application::getInput() {
     return m_EngineContext.inputManager;
 }
 
-Application::~Application() = default;
+EngineContext &Application::getEngineContext() { return m_EngineContext; }
+
+const EngineContext &Application::getEngineContext() const {
+    return m_EngineContext;
+}
+
+void Application::removeLayer(LayerHandle handle) {
+    if (!m_Layers.isValidHandle(handle))
+        return;
+    m_PendingLayerRemovals.insert(handle);
+}
+
+bool Application::order(Phase phase, LayerHandle a, LayerHandle b) {
+    bool invalidHandle = false;
+
+    if (!m_Layers.isValidHandle(a)) {
+        invalidHandle = true;
+        spdlog::error("Cannot order layers with invalid handles ({}, {})",
+                      a.index, a.generation);
+    }
+
+    if (!m_Layers.isValidHandle(b)) {
+        invalidHandle = true;
+        spdlog::error("Cannot order layers with invalid handles ({}, {})",
+                      b.index, b.generation);
+    }
+
+    if (invalidHandle)
+        return false;
+
+    if (a == b) {
+        spdlog::error("Cannot assign edge to self");
+        return false;
+    }
+
+    return m_PendingLayerEdges[phase][a].insert(b).second;
+}
+
+void Application::flushLayers() {
+    if (m_PendingLayerRemovals.empty() && m_PendingLayerInsertions.empty() &&
+        m_PendingLayerEdges.empty())
+        return;
+
+    auto orderFunc = [this](uint32_t nodeIndex) {
+        // Node index should always be an active handle
+        LayerHandle handle = m_Layers.getLatestHandle(nodeIndex).value();
+        return m_Layers.getLayerOrder(handle).value();
+    };
+
+    // Remove old nodes
+
+    const auto &lifecycleSchedule = m_LayerScheduler.at(Phase::Lifecycle);
+    auto lifecycleGraph = lifecycleSchedule.getGraph();
+
+    std::vector<uint32_t> nodesToRemove;
+
+    for (LayerHandle handle : m_PendingLayerRemovals) {
+        if (!lifecycleGraph.hasDependents(handle.index)) {
+            nodesToRemove.push_back(handle.index);
+            continue;
+        }
+
+        auto graphCopy = lifecycleGraph;
+        for (LayerHandle other : m_PendingLayerRemovals) {
+            if (handle == other)
+                continue;
+            graphCopy.removeNode(other.index);
+        }
+
+        if (graphCopy.hasDependents(handle.index)) {
+            spdlog::error("Cannot remove layer {} {} because active layers "
+                          "still depend on it",
+                          handle.index, handle.generation);
+            continue;
+        }
+
+        nodesToRemove.push_back(handle.index);
+    }
+
+    auto toRemove = [&nodesToRemove](uint32_t index) {
+        for (uint32_t node : nodesToRemove) {
+            if (index == node)
+                return true;
+        }
+        return false;
+    };
+
+    auto toFree = lifecycleGraph.reverse().topologicalSort(orderFunc) |
+                  std::views::filter(toRemove);
+
+    std::unordered_map<Phase, PhaseGraph> newGraphs;
+    for (auto &[phase, scheduler] : m_LayerScheduler) {
+        newGraphs.try_emplace(phase, scheduler.getGraph());
+    }
+
+    for (uint32_t node : toFree) {
+        LayerHandle handle = m_Layers.getLatestHandle(node).value();
+        ILayer *layer = m_Layers.removeLayer(handle).value();
+
+        for (auto &[_, graph] : newGraphs) {
+            graph.removeNode(node);
+        }
+
+        layer->onDettach();
+
+        delete layer;
+    }
+
+    // Insert new nodes
+
+    for (LayerHandle handle : m_PendingLayerInsertions) {
+        if (!m_Layers.isValidHandle(handle))
+            continue;
+
+        for (auto &[_, graph] : newGraphs) {
+            graph.addNode(handle.index);
+        }
+    }
+
+    // Add edges
+
+    for (auto &[phase, edges] : m_PendingLayerEdges) {
+        auto &graph = newGraphs.at(phase);
+        for (auto &[current, neighbors] : edges) {
+            for (auto neighbor : neighbors) {
+                bool added = graph.addEdge(current.index, neighbor.index);
+                if (!added) {
+                    spdlog::error(
+                        "Unable to add edge from layer ({},{}) to ({},{})",
+                        current.index, current.generation, neighbor.index,
+                        neighbor.generation);
+                }
+            }
+        }
+    }
+
+    // Commit graph changes
+    for (auto &[phase, graph] : newGraphs) {
+        m_LayerScheduler[phase].setGraph(graph, orderFunc);
+    }
+
+    auto toAdd = newGraphs.at(Phase::Lifecycle).topologicalSort(orderFunc) |
+                 std::views::filter([this](uint32_t node) {
+                     LayerHandle handle =
+                         m_Layers.getLatestHandle(node).value();
+                     return m_PendingLayerInsertions.contains(handle);
+                 });
+
+    for (uint32_t node : toAdd) {
+        LayerHandle handle = m_Layers.getLatestHandle(node).value();
+
+        ILayer *layer = m_Layers.getLayer(handle).value();
+
+        layer->onAttach();
+    }
+
+    m_PendingLayerInsertions.clear();
+    m_PendingLayerRemovals.clear();
+    for (auto &[phase, edges] : m_PendingLayerEdges) {
+        edges.clear();
+    }
+}
