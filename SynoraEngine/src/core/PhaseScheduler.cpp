@@ -147,7 +147,7 @@ PhaseGraph::topologicalSort(std::function<uint32_t(uint32_t)> order) const {
 
         sortedOrder.push_back(top.second);
 
-        for (uint32_t neighbor : m_Graph.at(top.first)) {
+        for (uint32_t neighbor : m_Graph.at(top.second)) {
             --inDegree[neighbor];
             if (inDegree[neighbor] == 0) {
                 queue.push(std::make_pair(order(neighbor), neighbor));
