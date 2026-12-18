@@ -29,5 +29,15 @@ int main() {
     graph.removeNode(3);
     assert(!graph.nodeExists(3));
     assert(!graph.edgeExists(1, 3));
+    assert(!graph.edgeExists(2, 3));
+    assert(!graph.edgeExists(3, 4));
     assert(!graph.pathExists(1, 4));
+
+    // Removing a leaf leaves unrelated nodes and edges intact.
+    graph.removeNode(4);
+    assert(!graph.nodeExists(4));
+    assert(graph.nodeExists(1));
+    assert(graph.nodeExists(2));
+    graph.removeNode(99); // removing a missing node is harmless
+    assert(graph.nodeExists(1));
 }
