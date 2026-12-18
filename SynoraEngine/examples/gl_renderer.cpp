@@ -30,21 +30,24 @@ class GraphicsScene : public SYN::ILayer {
   public:
     GraphicsScene() {}
 
-    void onAttach() override {};
     void onDettach() override {};
-    void init(SYN::EngineContext *engineContext) {
-        m_Context = engineContext->glContext.get();
-        m_Window = engineContext->window.get();
-        m_SceneManager = engineContext->sceneManager.get();
+    void onAttach() override {
+        auto &app = SYN::Application::get();
+        auto &ctx = app.getEngineContext();
+
+        m_Context = ctx.glContext.get();
+        m_Window = ctx.window.get();
+
+        m_SceneManager =
+            app.getLayer<SYN::SceneManager>(ctx.sceneManager).value();
 
         m_Context->enableVSync(false);
 
-        SYN::AssetManager *assetManager =
-            engineContext->projectConfig.assetManager.get();
+        SYN::AssetManager *assetManager = ctx.projectConfig.assetManager.get();
 
         m_AssetManager = assetManager;
 
-        m_Renderer = static_cast<gl::Renderer *>(engineContext->renderer.get());
+        m_Renderer = static_cast<gl::Renderer *>(ctx.renderer.get());
 
         std::filesystem::path workingDir = std::filesystem::current_path();
         std::filesystem::path shaderDir =
@@ -56,7 +59,7 @@ class GraphicsScene : public SYN::ILayer {
         m_Renderer->createShader(shaderDir / "stencil_test.glsl",
                                  "stencil_test");
 
-        m_DebugDraw = engineContext->debugDraw.get();
+        m_DebugDraw = ctx.debugDraw.get();
 
         m_SphereScene = m_SceneManager->createScene("Sphere");
         m_CabinScene = m_SceneManager->createScene("Cabin");
@@ -891,28 +894,21 @@ class GraphicsScene : public SYN::ILayer {
     gl::DirectionalLight m_Light;
 };
 
-class GLRenderTest : public SYN::Application {
-  public:
-    GLRenderTest() { m_Graphics = std::make_unique<GraphicsScene>(); }
-
-    void init() override {
-        m_EngineContext.windowConfig = SYN::WindowConfig{
-            "GLRenderer", WINDOW_WIDTH, WINDOW_HEIGHT, SYN::OpenGLConfig{4, 5}};
-
-        SYN::Application::init();
-        m_Graphics->init(&m_EngineContext);
-        m_Layers.push_front(m_Graphics.get());
-    }
-    ~GLRenderTest() override {}
-
-  private:
-    std::unique_ptr<GraphicsScene> m_Graphics;
-};
-
 int main(void) {
-    std::unique_ptr<SYN::Application> app = std::make_unique<GLRenderTest>();
+    auto &app = SYN::Application::get();
 
-    app->init();
-    app->run();
-    app->shutdown();
+    auto &ctx = app.getEngineContext();
+
+    ctx.windowConfig = SYN::WindowConfig{
+        "GLRenderer", WINDOW_WIDTH, WINDOW_HEIGHT, SYN::OpenGLConfig{4, 5}};
+
+    app.init();
+
+    auto sceneHandle = app.addLayer<GraphicsScene>().value();
+    app.order(SYN::Application::Phase::Lifecycle, ctx.sceneManager,
+              sceneHandle);
+
+    app.run();
+
+    app.shutdown();
 }

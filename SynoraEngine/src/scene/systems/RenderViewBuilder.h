@@ -7,8 +7,6 @@ class RenderViewBuilder : public ILayer {
   public:
     ~RenderViewBuilder() = default;
 
-    void init(class EngineContext *context);
-
     void onAttach() override;
     void onUpdate(float dt) override;
     void onRender() override;

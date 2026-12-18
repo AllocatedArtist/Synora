@@ -7,8 +7,6 @@ class AnimationPlayerSystem : public ILayer {
   public:
     ~AnimationPlayerSystem() = default;
 
-    void init(class EngineContext *context);
-
     void onAttach() override;
     void onUpdate(float dt) override;
     void onRender() override;

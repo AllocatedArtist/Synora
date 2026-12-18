@@ -56,7 +56,7 @@ std::string fragmentSource = R"(
     uniform vec3 u_cameraPos;
 
     void main() {
-        vec3 lightDir = normalize(vec3(1.0, 1.0, 1.0)); 
+        vec3 lightDir = normalize(vec3(1.0, 1.0, 1.0));
 
         float ambientStrength = 0.3f;
         vec3 ambient = vec3(ambientStrength);
@@ -112,7 +112,7 @@ std::string framebufferFragmentSource = R"(
             vec2( offset,  0.0f),   // center-right
             vec2(-offset, -offset), // bottom-left
             vec2( 0.0f,   -offset), // bottom-center
-            vec2( offset, -offset)  // bottom-right    
+            vec2( offset, -offset)  // bottom-right
         );
 
         float kernel[9] = float[](
@@ -293,9 +293,12 @@ std::optional<Model> loadModel(const std::string &path) {
 
 class GraphicsScene : public SYN::ILayer {
   public:
-    void init(SYN::EngineContext *engineContext) {
-        m_Context = engineContext->glContext.get();
-        m_Window = engineContext->window.get();
+    void onAttach() override {
+        auto &app = SYN::Application::get();
+        auto &ctx = app.getEngineContext();
+
+        m_Context = ctx.glContext.get();
+        m_Window = ctx.window.get();
         m_Model = loadModel("resources/assets/waltuh.glb").value();
         for (const Mesh &mesh : m_Model.meshes) {
             SYN::gfx::gl::Handle<SYN::gfx::gl::Buffer> modelVertexBuf =
@@ -445,6 +448,7 @@ class GraphicsScene : public SYN::ILayer {
         }
         ImGui::End();
     }
+
     void onRender() override {
         SYN::gfx::gl::Viewport vp;
         auto [w, h] = m_Window->getScreenSize();
@@ -518,7 +522,7 @@ class GraphicsScene : public SYN::ILayer {
             pass.drawIndexed(6);
         }
     }
-    void onAttach() override {};
+
     void onDettach() override {};
     void onUpdate(float dt) override {};
 
@@ -540,29 +544,17 @@ class GraphicsScene : public SYN::ILayer {
         m_Textures;
 };
 
-class GLTest2 : public SYN::Application {
-  public:
-    GLTest2() { m_Graphics = std::make_unique<GraphicsScene>(); }
-
-    void init() override {
-        m_EngineContext.windowConfig = SYN::WindowConfig{
-            "GLTest2", WINDOW_WIDTH, WINDOW_HEIGHT, SYN::OpenGLConfig{4, 5}};
-
-        SYN::Application::init();
-        m_Graphics->init(&m_EngineContext);
-        m_Layers.push_front(m_Graphics.get());
-    }
-    ~GLTest2() override {}
-
-  private:
-    std::unique_ptr<GraphicsScene> m_Graphics;
-};
-
 int main(void) {
-    std::unique_ptr<SYN::Application> app = std::make_unique<GLTest2>();
+    auto &app = SYN::Application::get();
+    auto &ctx = app.getEngineContext();
 
-    app->init();
+    ctx.windowConfig = SYN::WindowConfig{"GLTest2", WINDOW_WIDTH, WINDOW_HEIGHT,
+                                         SYN::OpenGLConfig{4, 5}};
 
-    app->run();
-    app->shutdown();
+    app.init();
+
+    app.addLayer<GraphicsScene>();
+
+    app.run();
+    app.shutdown();
 }

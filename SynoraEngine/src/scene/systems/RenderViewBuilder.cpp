@@ -11,14 +11,15 @@
 #include <spdlog/spdlog.h>
 
 namespace SYN {
-void RenderViewBuilder::init(EngineContext *context) {
-    m_SceneManager = context->sceneManager.get();
-    m_Renderer = context->renderer.get();
-    m_DebugDraw = context->debugDraw.get();
-}
-
 void RenderViewBuilder::onAttach() {
     spdlog::debug("RenderViewBuilder: attached");
+    auto &app = Application::get();
+    auto &context = app.getEngineContext();
+
+    m_Renderer = context.renderer.get();
+    m_DebugDraw = context.debugDraw.get();
+
+    m_SceneManager = app.getLayer<SceneManager>(context.sceneManager).value();
 }
 
 void RenderViewBuilder::onUpdate(float dt) {}

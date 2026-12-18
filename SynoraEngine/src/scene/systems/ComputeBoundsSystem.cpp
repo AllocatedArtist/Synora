@@ -12,9 +12,13 @@
 #include <SynoraEngine/project/assets/ModelData.h>
 
 namespace SYN {
-void ComputeBoundsSystem::init(class EngineContext *ctx) {
-    m_SceneManager = ctx->sceneManager.get();
-    m_AssetManager = ctx->projectConfig.assetManager.get();
+void ComputeBoundsSystem::onAttach() {
+    auto &app = Application::get();
+    auto &ctx = app.getEngineContext();
+
+    m_AssetManager = ctx.projectConfig.assetManager.get();
+
+    m_SceneManager = app.getLayer<SceneManager>(ctx.sceneManager).value();
 }
 
 // TODO: Add dirty flag so aabbs for static meshes aren't recomputed every
