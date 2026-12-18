@@ -10,3 +10,12 @@ target_link_libraries(GLTest2 PRIVATE SynoraEngine assimp glfw)
 
 add_executable(GLRenderTest gl_renderer.cpp)
 target_link_libraries(GLRenderTest PRIVATE SynoraEngine glfw)
+
+add_executable(LayerSystemTest layer_system_test.cpp)
+target_link_libraries(LayerSystemTest PRIVATE SynoraEngine)
+
+add_executable(PhaseSchedulerTest phase_scheduler_test.cpp)
+target_link_libraries(PhaseSchedulerTest PRIVATE SynoraEngine)
+
+add_executable(ApplicationLayerOrderTest application_layer_order_test.cpp)
+target_link_libraries(ApplicationLayerOrderTest PRIVATE SynoraEngine glfw)
