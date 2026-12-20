@@ -286,37 +286,16 @@ void Application::flushLayers() {
         return m_Layers.getLayerOrder(handle).value();
     };
 
-    // Remove old nodes
+    std::unordered_map<Phase, PhaseGraph> newGraphs;
 
-    const auto &lifecycleSchedule = m_LayerScheduler.at(Phase::Lifecycle);
-    auto lifecycleGraph = lifecycleSchedule.getGraph();
-
-    std::vector<uint32_t> nodesToRemove;
-
-    for (LayerHandle handle : m_PendingLayerRemovals) {
-        if (!lifecycleGraph.hasDependents(handle.index)) {
-            nodesToRemove.push_back(handle.index);
-            continue;
-        }
-
-        auto graphCopy = lifecycleGraph;
-        for (LayerHandle other : m_PendingLayerRemovals) {
-            if (handle == other)
-                continue;
-            graphCopy.removeNode(other.index);
-        }
-
-        if (graphCopy.hasDependents(handle.index)) {
-            spdlog::error("Cannot remove layer {} {} because active layers "
-                          "still depend on it",
-                          handle.index, handle.generation);
-            continue;
-        }
-
-        nodesToRemove.push_back(handle.index);
+    for (auto &[phase, scheduler] : m_LayerScheduler) {
+        newGraphs.try_emplace(phase, scheduler.getGraph());
     }
 
-    auto toRemove = [&nodesToRemove](uint32_t index) {
+    // Remove old nodes
+
+    auto toRemove = [](const std::vector<uint32_t> &nodesToRemove,
+                       uint32_t index) {
         for (uint32_t node : nodesToRemove) {
             if (index == node)
                 return true;
@@ -324,78 +303,112 @@ void Application::flushLayers() {
         return false;
     };
 
-    auto toFree = lifecycleGraph.reverse().topologicalSort(orderFunc) |
-                  std::views::filter(toRemove);
+    auto commitNewGraphs = [this, &newGraphs, &orderFunc]() {
+        for (auto &[phase, graph] : newGraphs) {
+            m_LayerScheduler[phase].setGraph(graph, orderFunc);
+        }
+    };
 
-    std::unordered_map<Phase, PhaseGraph> newGraphs;
-    for (auto &[phase, scheduler] : m_LayerScheduler) {
-        newGraphs.try_emplace(phase, scheduler.getGraph());
-    }
+    while (!m_PendingLayerRemovals.empty()) {
+        const auto &lifecycleSchedule = m_LayerScheduler.at(Phase::Lifecycle);
+        auto lifecycleGraph = lifecycleSchedule.getGraph();
 
-    for (uint32_t node : toFree) {
-        LayerHandle handle = m_Layers.getLatestHandle(node).value();
-        ILayer *layer = m_Layers.removeLayer(handle).value();
+        std::vector<uint32_t> nodesToRemove;
 
-        for (auto &[_, graph] : newGraphs) {
-            graph.removeNode(node);
+        for (LayerHandle handle : m_PendingLayerRemovals) {
+            if (!lifecycleGraph.hasDependents(handle.index)) {
+                nodesToRemove.push_back(handle.index);
+                continue;
+            }
+
+            auto graphCopy = lifecycleGraph;
+            for (LayerHandle other : m_PendingLayerRemovals) {
+                if (handle == other)
+                    continue;
+                graphCopy.removeNode(other.index);
+            }
+
+            if (graphCopy.hasDependents(handle.index)) {
+                spdlog::error("Cannot remove layer {} {} because active layers "
+                              "still depend on it",
+                              handle.index, handle.generation);
+                continue;
+            }
+
+            nodesToRemove.push_back(handle.index);
         }
 
-        layer->onDettach();
+        m_PendingLayerRemovals.clear();
 
-        delete layer;
+        auto toFree =
+            lifecycleGraph.reverse().topologicalSort(orderFunc) |
+            std::views::filter([&toRemove, &nodesToRemove](uint32_t index) {
+                return toRemove(nodesToRemove, index);
+            });
+
+        for (uint32_t node : toFree) {
+            LayerHandle handle = m_Layers.getLatestHandle(node).value();
+            ILayer *layer = m_Layers.removeLayer(handle).value();
+
+            for (auto &[_, graph] : newGraphs) {
+                graph.removeNode(node);
+            }
+
+            layer->onDettach();
+
+            delete layer;
+        }
+
+        commitNewGraphs();
     }
 
     // Insert new nodes
 
-    for (LayerHandle handle : m_PendingLayerInsertions) {
-        if (!m_Layers.isValidHandle(handle))
-            continue;
+    while (!m_PendingLayerInsertions.empty()) {
+        for (LayerHandle handle : m_PendingLayerInsertions) {
+            if (!m_Layers.isValidHandle(handle))
+                continue;
 
-        for (auto &[_, graph] : newGraphs) {
-            graph.addNode(handle.index);
+            for (auto &[_, graph] : newGraphs) {
+                graph.addNode(handle.index);
+            }
         }
-    }
 
-    // Add edges
+        auto pendingInsertions = m_PendingLayerInsertions;
+        m_PendingLayerInsertions.clear();
 
-    for (auto &[phase, edges] : m_PendingLayerEdges) {
-        auto &graph = newGraphs.at(phase);
-        for (auto &[current, neighbors] : edges) {
-            for (auto neighbor : neighbors) {
-                bool added = graph.addEdge(current.index, neighbor.index);
-                if (!added) {
-                    spdlog::error(
-                        "Unable to add edge from layer ({},{}) to ({},{})",
-                        current.index, current.generation, neighbor.index,
-                        neighbor.generation);
+        // Add edges
+        for (auto &[phase, edges] : m_PendingLayerEdges) {
+            auto &graph = newGraphs.at(phase);
+            for (auto &[current, neighbors] : edges) {
+                for (auto neighbor : neighbors) {
+                    bool added = graph.addEdge(current.index, neighbor.index);
+                    if (!added) {
+                        spdlog::error(
+                            "Unable to add edge from layer ({},{}) to ({},{})",
+                            current.index, current.generation, neighbor.index,
+                            neighbor.generation);
+                    }
                 }
             }
         }
-    }
+        m_PendingLayerEdges.clear();
 
-    // Commit graph changes
-    for (auto &[phase, graph] : newGraphs) {
-        m_LayerScheduler[phase].setGraph(graph, orderFunc);
-    }
+        auto toAdd =
+            newGraphs.at(Phase::Lifecycle).topologicalSort(orderFunc) |
+            std::views::filter([this, &pendingInsertions](uint32_t node) {
+                LayerHandle handle = m_Layers.getLatestHandle(node).value();
+                return pendingInsertions.contains(handle);
+            });
 
-    auto toAdd = newGraphs.at(Phase::Lifecycle).topologicalSort(orderFunc) |
-                 std::views::filter([this](uint32_t node) {
-                     LayerHandle handle =
-                         m_Layers.getLatestHandle(node).value();
-                     return m_PendingLayerInsertions.contains(handle);
-                 });
+        for (uint32_t node : toAdd) {
+            LayerHandle handle = m_Layers.getLatestHandle(node).value();
 
-    for (uint32_t node : toAdd) {
-        LayerHandle handle = m_Layers.getLatestHandle(node).value();
+            ILayer *layer = m_Layers.getLayer(handle).value();
 
-        ILayer *layer = m_Layers.getLayer(handle).value();
+            layer->onAttach();
+        }
 
-        layer->onAttach();
-    }
-
-    m_PendingLayerInsertions.clear();
-    m_PendingLayerRemovals.clear();
-    for (auto &[phase, edges] : m_PendingLayerEdges) {
-        edges.clear();
+        commitNewGraphs();
     }
 }
