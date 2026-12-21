@@ -536,6 +536,8 @@ struct Mesh {
 
     Material material;
 
+    uint32_t vertexCount;
+
     uint32_t indexCount;
 
     glm::mat4 localTransform;
@@ -608,6 +610,8 @@ struct RenderItem {
     glm::mat4 transform;
     Material material;
     Handle<VertexArray> vao;
+
+    uint32_t vertexCount;
     uint32_t indexCount;
 
     // Bitmask of shader features.
@@ -1006,7 +1010,9 @@ class Renderer : public IRenderViewBackend {
 
     void createEnvironment(Context &context, std::string_view name,
                            const Environment &enviroment);
-    Environment *getEnvironmentRefMut(std::string_view name);
+
+    std::optional<EnvironmentResource *>
+    getEnvironmentRefMut(std::string_view name);
 
     // If no environment is set just use the renderer clear color
     void setEnvironment(std::optional<std::string_view> name);

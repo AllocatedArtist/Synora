@@ -19,3 +19,6 @@ target_link_libraries(PhaseSchedulerTest PRIVATE SynoraEngine)
 
 add_executable(ApplicationLayerOrderTest application_layer_order_test.cpp)
 target_link_libraries(ApplicationLayerOrderTest PRIVATE SynoraEngine glfw)
+
+add_executable(ProceduralShapes procedural_shapes.cpp)
+target_link_libraries(ProceduralShapes PRIVATE SynoraEngine glfw)
