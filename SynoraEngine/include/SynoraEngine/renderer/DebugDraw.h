@@ -22,6 +22,8 @@ class DebugDraw {
     void cameraFrustum(glm::mat4 view, glm::mat4 projection, glm::vec3 color,
                        float thickness = 1.0f, bool depthTest = true);
 
+    void grid(uint32_t slices, float spacing = 1.0f);
+
     // Call at the end of the frame to clear all previously submitted draw data.
     void flush(IRenderViewBackend *renderer);
 

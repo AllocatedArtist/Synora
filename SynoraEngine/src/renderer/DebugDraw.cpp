@@ -80,6 +80,20 @@ void DebugDraw::cameraFrustum(glm::mat4 view, glm::mat4 projection,
     line(corners[1], corners[3], color, thickness, depthTest);
 }
 
+void DebugDraw::grid(uint32_t slices, float spacing) {
+    float halfSlice = slices * 0.5f;
+    float bound = halfSlice * spacing;
+    for (int i = 0; i <= slices; ++i) {
+        glm::vec3 pointA = glm::vec3(-bound + i * spacing, 0.0f, -bound);
+        glm::vec3 pointB = glm::vec3(pointA.x, 0.0f, bound);
+        line(pointA, pointB, glm::vec3(1.0f), 1.5f);
+
+        pointA = glm::vec3(-pointA.z, 0.0f, pointA.x);
+        pointB = glm::vec3(-pointB.z, 0.0f, pointB.x);
+        line(pointA, pointB, glm::vec3(1.0f), 1.5f);
+    }
+}
+
 void DebugDraw::flush(IRenderViewBackend *renderer) {
     if (!m_LinesDepth.empty()) {
         renderer->submitLineList(m_LinesDepth, true);
