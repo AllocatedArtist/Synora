@@ -179,13 +179,16 @@ SYN::gfx::gl::Renderer::createMesh(SYN::gfx::gl::Context &context,
                         6})
                    .value();
 
+    mesh.vertexCount = meshData.vertices.size();
     mesh.indexCount = meshData.indices.size();
     mesh.localTransform = meshData.localTransform;
     mesh.hasSkin = meshData.hasSkin;
 
-    const MaterialData *material =
-        m_AssetManager->get<MaterialData>(meshData.material.uuid());
-    mesh.material = loadMaterial(context, *material);
+    if (meshData.material.valid()) {
+        const MaterialData *material =
+            m_AssetManager->get<MaterialData>(meshData.material.uuid());
+        mesh.material = loadMaterial(context, *material);
+    }
 
     return mesh;
 }
@@ -3624,7 +3627,11 @@ void SYN::gfx::gl::Renderer::createShadowPassTechnique() {
             .forEachGroup([this](RenderTechnique::GroupDesc &desc) {
                 desc.draw = [](Pass &pass, const RenderItem &item) {
                     pass.bindVertexArray(item.vao);
-                    pass.drawInstancedIndexed(item.indexCount, 2);
+                    if (item.indexCount > 0) {
+                        pass.drawInstancedIndexed(item.indexCount, 2);
+                    } else {
+                        pass.drawInstanced(item.vertexCount, 2);
+                    }
                 };
             });
     }
@@ -4083,6 +4090,18 @@ void SYN::gfx::gl::Renderer::setEnvironment(
     m_CurrentEnvironment = nameValue;
 }
 
+std::optional<SYN::gfx::gl::EnvironmentResource *>
+SYN::gfx::gl::Renderer::getEnvironmentRefMut(std::string_view name) {
+    auto it = m_NameToEnvironment.find(std::string(name));
+
+    if (it == m_NameToEnvironment.cend()) {
+        spdlog::error("Unable to find environment {}", name);
+        return std::nullopt;
+    }
+
+    return &it->second;
+}
+
 void SYN::gfx::gl::Renderer::destroyEnvironment(Context &context,
                                                 std::string_view name) {
     auto it = m_NameToEnvironment.find(std::string(name));
@@ -4450,7 +4469,11 @@ void SYN::gfx::gl::Renderer::drawRenderItems(
             }
 
             pass.bindVertexArray(item.vao);
-            pass.drawIndexed(item.indexCount);
+            if (item.indexCount > 0) {
+                pass.drawIndexed(item.indexCount);
+            } else {
+                pass.draw(item.vertexCount);
+            }
         }
     }
 }
@@ -5124,10 +5147,10 @@ SYN::gfx::gl::Renderer::getRenderItemsByShader(Context &context,
 
             glm::mat4 worldTransform = cmd.transform * mesh.localTransform;
 
-            renderItems.emplace_back(worldTransform, material, mesh.vao,
-                                     mesh.indexCount, shaderFeatures,
-                                     cmd.meshBounds.at(mesh.sourceIndex),
-                                     cmd.boneOffset, cmd.layer);
+            renderItems.emplace_back(
+                worldTransform, material, mesh.vao, mesh.vertexCount,
+                mesh.indexCount, shaderFeatures,
+                cmd.meshBounds.at(mesh.sourceIndex), cmd.boneOffset, cmd.layer);
             if (!cmd.customRenderData.empty()) {
                 renderItems.back().customRenderData = &cmd.customRenderData;
             }
